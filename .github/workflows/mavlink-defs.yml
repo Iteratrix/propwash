@@ -4,12 +4,16 @@ name: MAVLink definitions
 # changed, open (or update) a PR, run CI on it and turn on auto-merge, so the
 # update lands on main by itself once the required checks pass.
 #
-# Events made with GITHUB_TOKEN don't start other workflows, except
-# workflow_dispatch. So CI is started on the PR branch explicitly below; its
-# check runs land on the PR's head commit and satisfy branch protection.
+# Token: the MAVLINK_DEFS_TOKEN secret, a fine-grained PAT for this repo with
+# Contents, Pull requests and Workflows read/write. A PR opened with it runs CI
+# like any other, so the update can merge with nobody watching.
 #
-# Needs "Allow GitHub Actions to create and approve pull requests" in
-# Settings > Actions > General, and "Allow auto-merge" in Settings > General.
+# Without that secret the job falls back to GITHUB_TOKEN. That needs "Allow
+# GitHub Actions to create and approve pull requests" in Settings > Actions >
+# General, and its PR's CI waits for a maintainer to approve the run, so CI is
+# also started on the PR branch by workflow_dispatch below.
+#
+# Either way needs "Allow auto-merge" in Settings > General.
 
 on:
   schedule:
@@ -44,6 +48,7 @@ jobs:
       - id: cpr
         uses: peter-evans/create-pull-request@v8
         with:
+          token: ${{ secrets.MAVLINK_DEFS_TOKEN || github.token }}
           branch: ${{ env.BRANCH }}
           delete-branch: true
           title: "mavlink: update CRC_EXTRA table from upstream definitions"
@@ -55,11 +60,14 @@ jobs:
 
             Merges itself once the required checks pass.
           add-paths: propwash-core/src/format/mavlink/crc_extra.rs
-      - name: Run CI on the PR and enable auto-merge
+      - name: Enable auto-merge
         if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.MAVLINK_DEFS_TOKEN || github.token }}
+          HAS_PR_TOKEN: ${{ secrets.MAVLINK_DEFS_TOKEN != '' }}
           PR: ${{ steps.cpr.outputs.pull-request-number }}
         run: |
-          gh workflow run ci.yml --ref "$BRANCH"
+          if [ "$HAS_PR_TOKEN" != "true" ]; then
+            gh workflow run ci.yml --ref "$BRANCH"
+          fi
           gh pr merge "$PR" --auto --squash
